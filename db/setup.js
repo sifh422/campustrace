@@ -3,12 +3,12 @@
 //   npm run setup                  creates data/campustrace.db if it does not exist yet
 //   npm run setup -- --reset       deletes the existing database and starts again
 //
-// Admin account: set ADMIN_EMAIL / ADMIN_PASSWORD / ADMIN_NAME before running, or a random
-// password is generated and written to data/admin-login.txt (that folder is never committed).
-// No sample people or items are created — students register themselves.
+// Creates two login accounts for the project owner (change the passwords after first sign-in,
+// or set ADMIN_PASSWORD before running). No sample items are created.
+//   Admin   : harish@admin.campustrace    /  Harish@123
+//   Student : harish@student.campustrace  /  Harish@123
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
 
 const DATA = path.join(__dirname, '..', 'data');
 const DB_FILE = path.join(DATA, 'campustrace.db');
@@ -67,24 +67,19 @@ for (const p of campus.places) {
     p.name, p.building, p.zone, p.latitude, p.longitude).lastInsertRowid);
 }
 
-// ---------------- admin account ----------------
-const adminEmail = (process.env.ADMIN_EMAIL || 'admin@campustrace.local').toLowerCase();
-const adminName = process.env.ADMIN_NAME || 'Admin';
-const generated = !process.env.ADMIN_PASSWORD;
-const adminPassword = process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url');
-const adminId = Number(run("INSERT INTO Users (full_name, email, role, password_hash) VALUES (?, ?, 'admin', ?)",
-  adminName, adminEmail, hashPassword(adminPassword)).lastInsertRowid);
+// ---------------- login accounts ----------------
+const PASSWORD = process.env.ADMIN_PASSWORD || 'Harish@123';
+const adminId = Number(run(`INSERT INTO Users (full_name, email, department, role, password_hash)
+  VALUES ('Harish Kumar', 'harish@admin.campustrace', 'Computer Science & Engineering', 'admin', ?)`, hashPassword(PASSWORD)).lastInsertRowid);
+run(`INSERT INTO Users (full_name, email, roll_no, department, role, password_hash)
+  VALUES ('Harish Kumar', 'harish@student.campustrace', '24011010100', 'Computer Science & Engineering', 'student', ?)`, hashPassword(PASSWORD));
 
 // ---------------- the hand-in desk (rename / move it from Admin → Places, desks & categories) ----------------
 run("INSERT INTO Storage_Points (name, location_id, in_charge_id, open_hours) VALUES ('University Lost & Found Desk', ?, ?, 'Office hours')",
   placeIds['Main Campus'], adminId);
-
-if (generated) {
-  fs.writeFileSync(path.join(DATA, 'admin-login.txt'),
-    `CampusTrace admin login (keep this private)\nEmail: ${adminEmail}\nPassword: ${adminPassword}\n\nChange the password after signing in: Profile & settings → Change password.\n`, { mode: 0o600 });
-}
-
 console.log(`CampusTrace is set up for ${campus.name} (${campus.city}).`);
-console.log(`  places: ${get('SELECT COUNT(*) n FROM Locations').n}, categories: ${get('SELECT COUNT(*) n FROM Categories').n}, desks: 1, users: 1 (admin)`);
-console.log(generated ? '  Admin login saved to data/admin-login.txt — keep it private.' : `  Admin: ${adminEmail} (password from ADMIN_PASSWORD)`);
+console.log(`  places: ${get('SELECT COUNT(*) n FROM Locations').n}, categories: ${get('SELECT COUNT(*) n FROM Categories').n}, desks: 1, users: 2`);
+console.log('  Admin login   : http://localhost:3000/#/admin-login   harish@admin.campustrace');
+console.log('  Student login : http://localhost:3000/#/login         harish@student.campustrace');
+console.log(`  Password      : ${process.env.ADMIN_PASSWORD ? '(from ADMIN_PASSWORD)' : 'Harish@123'}  — change it after signing in`);
 console.log('Next: npm start, sign in as admin, and add your campus buildings under "Places, desks & categories".');

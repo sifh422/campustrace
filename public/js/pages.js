@@ -7,7 +7,8 @@ async function authPage(mode) {
   const campusName = stats?.campus_name || 'Smart Lost & Found';
   $('#app').innerHTML = `<div class="auth">
     <section class="auth-art">
-      <div class="brand"><img src="/img/mark.svg" alt=""><div><b>CampusTrace</b><small>${esc(campusName)}</small></div></div>
+      <div class="row between wrap"><div class="brand"><img src="/img/mark.svg" alt=""><div><b>CampusTrace</b><small>${esc(campusName)}</small></div></div>
+        <img src="/img/rbu-logo.png" alt="Rayat Bahra University" style="height:46px;background:#fff;padding:6px 10px;border-radius:10px"></div>
       <div class="tags-demo" aria-hidden="true">
         <div class="demo-tag t1"><span class="k">Lost report</span><b>Photos · map pin · date</b><small>${icon('map-pin', 'sm')}Pinned on the campus map</small></div>
         <div class="demo-link">${icon('sparkles', 'sm')}Automatic match</div>
@@ -20,19 +21,25 @@ async function authPage(mode) {
     </section>
     <section class="auth-form"><div class="auth-box">
       <div class="mobile-brand brand"><img src="/img/mark.svg" alt=""><div><b>CampusTrace</b><small>${esc(campusName)}</small></div></div>
-      ${mode === 'login' ? `
-        <h2>Sign in</h2><p>Use your college email to continue.</p>
+      ${mode !== 'register' ? `
+        ${mode === 'admin' ? `<div class="chip info" style="margin-bottom:10px">${icon('shield-check', 'sm')}Staff & admin</div>` : ''}
+        <h2>${mode === 'admin' ? 'Lost & found desk sign in' : 'Sign in'}</h2><p>${mode === 'admin' ? 'For desk staff and the administrator.' : 'Students: report and claim lost items.'}</p>
         <form id="f" class="stack">
           <label class="field"><span>Email</span><input class="input" name="email" type="email" required autocomplete="username" placeholder="you@example.com"></label>
           <label class="field"><span>Password</span><input class="input" name="password" type="password" required autocomplete="current-password" placeholder="••••••••"></label>
           <button class="btn primary lg block">Sign in</button>
-          <p class="muted" style="text-align:center">New here? <a class="link" href="#/register">Create an account</a></p>
-        </form>` : `
+          ${mode === 'admin' ? '<p class="muted" style="text-align:center">Student? <a class="link" href="#/login">Use the student sign in</a></p>'
+            : '<p class="muted" style="text-align:center">New here? <a class="link" href="#/register">Create an account</a></p>'}
+        </form>
+        <div class="row between wrap" style="margin-top:22px;padding-top:16px;border-top:1px solid var(--line)">
+          <a class="link" href="#/help">${icon('circle-help', 'sm')} How does it work?</a>
+          ${mode === 'admin' ? '' : `<a class="link" href="#/admin-login">${icon('shield-check', 'sm')} Staff / admin sign in</a>`}
+        </div>` : `
         <h2>Create your account</h2><p>Students and staff can list, search and claim items.</p>
         <form id="f" class="stack">
           <label class="field"><span>Full name</span><input class="input" name="full_name" required minlength="2"></label>
           <div class="grid-2">
-            <label class="field"><span>Roll number <em>(students)</em></span><input class="input" name="roll_no" placeholder="University roll no."></label>
+            <label class="field"><span>University roll number</span><input class="input" name="roll_no" required placeholder="As on your ID card"></label>
             <label class="field"><span>Phone</span><input class="input" name="phone" inputmode="numeric" placeholder="10 digits" pattern="[0-9]{10,13}"></label>
           </div>
           <div class="grid-2">
@@ -50,8 +57,10 @@ async function authPage(mode) {
     e.preventDefault();
     const btn = $('button.primary', e.target); btn.disabled = true;
     try {
-      const r = await api(mode === 'login' ? '/auth/login' : '/auth/register', { body: Object.fromEntries(new FormData(e.target)) });
-      S.me = r.user; await boot(); go('#/home');
+      const r = await api(mode === 'register' ? '/auth/register' : '/auth/login', { body: Object.fromEntries(new FormData(e.target)) });
+      S.me = r.user; await boot();
+      if (mode === 'admin' && !isStaff()) toast('This account is a student account');
+      go(mode === 'admin' && isStaff() ? '#/admin' : '#/home');
     } catch (err) { toast(err.message, true); btn.disabled = false; }
   };
 }
@@ -240,7 +249,7 @@ async function pageReport(v, kind, editId) {
           <ol><li>Your report gets a reference code.</li><li>It is scored against every ${lost ? 'found item' : 'open lost report'}.</li><li>${lost ? 'You are' : 'The owner is'} notified at a score of 55+.</li></ol>
           <div class="weights"><div><span>Same category</span><b>35</b></div><div><span>Same place / ≤100 m / building / ≤300 m / zone</span><b>25·20·15·12·8</b></div><div><span>Dates close together</span><b>≤ 20</b></div><div><span>Colour, brand & keywords</span><b>≤ 20</b></div></div>
         </div>
-        <div class="card aside-note"><h4>${icon('shield-check', 'sm')}Verification</h4><p class="muted small">Items are never handed over on a claim alone. Staff check the college ID and compare the claimant’s answers with the ${lost ? 'finder’s secret detail' : 'detail you enter here'}.</p></div>
+        <div class="card aside-note"><h4>${icon('shield-check', 'sm')}Verification</h4><p class="muted small">Items are never handed over on a claim alone. Staff check the university ID and compare the claimant’s answers with the ${lost ? 'finder’s secret detail' : 'detail you enter here'}.</p></div>
       </aside>
     </form>`;
 
@@ -517,7 +526,7 @@ function claimModal(it) {
       <label class="field"><span>Proof only the owner would know</span><textarea class="input" name="proof_details" placeholder="Wallpaper, contents, scratches, engraving…"></textarea></label>
       <div class="field"><span>Proof photo <em>(optional — bill, box, old photo with the item)</em></span>
         <label class="photo-add" style="aspect-ratio:auto;padding:14px;flex-direction:row" id="pp">${icon('image-plus')}<span>Attach a photo</span><input type="file" accept="image/*" hidden id="ppf"></label></div>
-      <div class="alert warn">${icon('id-card', 'sm')}<div>Bring your college ID when collecting. Hand-over happens only after staff verification.</div></div>
+      <div class="alert warn">${icon('id-card', 'sm')}<div>After approval you get a <b>pickup code</b> in My claims. Show it with your university ID at the desk — nobody else can collect the item.</div></div>
     </div>
     <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="cs">Submit claim</button></div></form>`,
   (m, close) => {
@@ -580,13 +589,13 @@ async function pageMatches(v, all = false) {
 async function pageClaims(v) {
   const rows = await api('/claims/mine');
   v.innerHTML = `<div class="page-head"><div><div class="eyebrow">${icon('file-check', 'sm')}My claims</div><h1>Claims you have filed</h1>
-      <p>Approved claims can be collected with your college ID.</p></div></div>
+      <p>Approved claims show a pickup code. Show it with your university ID at the desk.</p></div></div>
     ${rows.length ? `<div class="stack">${rows.map(c => `<div class="card card-pad">
       <div class="row between wrap" style="gap:16px">
         <div class="cell-item"><div class="ic">${icon(c.icon)}</div><div><b><a href="#/found/${c.found_id}">${esc(c.item_title)}</a></b><small>${esc(c.found_ref)} · Claim #${c.claim_id} · ${ago(c.created_at)}</small></div></div>
         ${claimStepper(c.status)}
       </div>
-      ${c.status === 'approved' ? `<div class="alert ok" style="margin-top:14px">${icon('map-pin', 'sm')}<div><b>Ready for collection</b> ${c.custody_state === 'with_finder' ? '— the desk will arrange hand-over with the finder.' : `at ${esc(c.storage_point)} (${esc(c.open_hours)}).`} Carry your college ID.</div></div>` : ''}
+      ${c.status === 'approved' ? `<div class="alert ok" style="margin-top:14px">${icon('map-pin', 'sm')}<div><b>Ready for collection</b> ${c.custody_state === 'with_finder' ? '— the desk will arrange hand-over with the finder.' : `at ${esc(c.storage_point)} (${esc(c.open_hours)}).`} Show this code and your university ID:<div class="mono" style="font-size:28px;font-weight:600;letter-spacing:.2em;margin-top:6px">${esc(c.pickup_code || '')}</div><small class="muted">Do not share this code with anyone.</small></div></div>` : ''}
       ${c.status === 'rejected' && c.remarks ? `<div class="alert danger" style="margin-top:14px">${icon('circle-x', 'sm')}<div><b>Reason:</b> ${esc(c.remarks)}</div></div>` : ''}
       ${c.status === 'pending' ? `<div class="row between wrap" style="margin-top:14px"><span class="muted small">Under review by the security desk.</span><button class="btn sm ghost danger" data-wd="${c.claim_id}">Withdraw claim</button></div>` : ''}
     </div>`).join('')}</div>` : `<div class="card">${emptyState('file-search', 'No claims yet', 'Browse found items and claim anything that belongs to you.', '<a class="btn primary" href="#/browse/found">Browse found items</a>')}</div>`}`;
@@ -659,4 +668,51 @@ async function pageNotifications(v) {
   v.innerHTML = `<div class="page-head"><div><h1>Notifications</h1></div>${n.unread ? '<button class="btn sm" id="readall">Mark all read</button>' : ''}</div><div class="card" id="nl">${notifList(n.items)}</div>`;
   $('#readall')?.addEventListener('click', async () => { await api('/notifications/read', { body: {} }); refreshBadges(); route(); });
   bindNotifs($('#nl'));
+}
+
+// ---------------- how it works (also available before sign-in) ----------------
+function helpHtml() {
+  const block = (ic, color, title, steps) => `<div class="card card-pad"><div class="row" style="margin-bottom:14px"><div class="ic" style="width:42px;height:42px;border-radius:11px;display:grid;place-items:center;background:${color};color:#fff">${icon(ic)}</div><h3 style="font-size:18px">${title}</h3></div>
+    <ol class="timeline" style="list-style:none">${steps.map(([h, d]) => `<li><b>${h}</b><p>${d}</p></li>`).join('')}</ol></div>`;
+  return `<div class="page-head"><div><div class="eyebrow">${icon('circle-help', 'sm')}How it works</div><h1>Lost something? Found something?</h1>
+      <p>CampusTrace is the online lost & found desk of ${esc(S.meta?.settings?.campus_name || 'the university')}. Here is exactly what to do.</p></div></div>
+    <div class="grid-2" style="align-items:start">
+      ${block('search-x', '#b9461d', 'I lost something', [
+        ['Sign in', 'Create an account with your university roll number, or sign in.'],
+        ['Tap “I lost something”', 'Give a title, category, colour and brand. Add photos if you have any.'],
+        ['Pin where you lost it', 'Choose the place and tap the map (or “Use my location”).'],
+        ['Add a private detail', 'Something only you know — scratches, wallpaper, what was inside. Only staff see it.'],
+        ['Wait for a match', 'When someone lists a similar found item you get a notification with a match score.'],
+      ])}
+      ${block('hand-heart', '#0d7360', 'I found something', [
+        ['Tap “I found something”', 'Describe the item and add photos — do not show card numbers or private contents.'],
+        ['Pin where you found it', 'Choose the place and tap the exact spot on the map.'],
+        ['Write a secret detail', 'One detail only the real owner would know. It is never shown publicly.'],
+        ['Hand it in', 'Leave it at the lost & found desk, or keep it for now and hand it in later from the item page.'],
+        ['Done', 'The owner is matched automatically. You are notified when it is returned.'],
+      ])}
+      ${block('file-check', '#1b4332', 'Claiming your item', [
+        ['Open the found item', 'From your matches, the found list, or the campus map.'],
+        ['Tap “This is mine — claim it”', 'Describe it and give proof only the owner would know. Add a bill or old photo if you have one.'],
+        ['Staff verify', 'The desk compares your answers with the finder’s secret detail and checks your university ID.'],
+        ['Get your pickup code', 'If approved, a 6-digit pickup code appears in My claims.'],
+        ['Collect it', 'Show the code and your ID card at the desk. Without both, the item is not handed over.'],
+      ])}
+      ${block('shield-alert', '#9a6200', 'How fake claims are stopped', [
+        ['Secret detail check', 'A claimant must know the detail the finder wrote down — it is never shown publicly.'],
+        ['Risk score', '10 rules flag suspicious claims (no lost report, dates that do not match, many claims at once…).'],
+        ['ID + pickup code', 'Hand-over needs the code sent only to the approved claimant and a matching roll number.'],
+        ['Trust score', 'Every rejected claim costs 15 points. Below 25 the account is blocked automatically.'],
+        ['Limits', 'Roll number is required to claim, and at most 3 claims can be pending at once.'],
+      ])}
+    </div>
+    <div class="card card-pad" style="margin-top:16px"><div class="row wrap between"><div><b>Desk staff and admin</b><p class="muted small">Sign in at <span class="mono">${esc(location.origin)}/#/admin-login</span> to verify claims, confirm items received and hand them over.</p></div>
+      ${S.me ? '<a class="btn primary" href="#/report/lost">Report a lost item</a>' : '<a class="btn primary" href="#/login">Sign in</a>'}</div></div>`;
+}
+function pageHelp(v) { v.innerHTML = helpHtml(); }
+async function publicHelp() {
+  if (!S.meta) { try { const st = await api('/public/stats'); S.meta = { settings: { campus_name: st.campus_name } }; } catch { /* ignore */ } }
+  $('#app').innerHTML = `<header class="topbar" style="position:static"><a class="brand" href="#/login"><img src="/img/mark.svg" alt=""><div><b>CampusTrace</b><small>${esc(S.meta?.settings?.campus_name || '')}</small></div></a><div class="spacer"></div><a class="btn" href="#/admin-login">Staff sign in</a><a class="btn primary" href="#/login">Sign in</a></header>
+    <main class="view">${helpHtml()}</main>`;
+  S.meta = null;
 }

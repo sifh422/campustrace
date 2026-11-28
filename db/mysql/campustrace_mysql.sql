@@ -194,6 +194,8 @@ CREATE TABLE Claims (
     claim_description  TEXT NOT NULL,
     proof_details      TEXT,
     proof_image        VARCHAR(255),
+    pickup_code        CHAR(6),
+    collected_roll_no  VARCHAR(20),
     risk_score         TINYINT UNSIGNED NOT NULL DEFAULT 0,
     risk_flags         JSON NOT NULL,
     status             ENUM('pending','approved','rejected','returned','withdrawn') NOT NULL DEFAULT 'pending',

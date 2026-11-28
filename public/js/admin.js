@@ -138,7 +138,7 @@ async function pageAdminClaim(v, id) {
         </div></form>`
       : c.verification ? `<div class="card"><div class="card-head"><h3>${icon('shield-check', 'sm')}Verification record</h3>${chip(c.verification.result)}</div><div class="card-pad">
           <dl class="kv"><dt>Method</dt><dd>${label(c.verification.method)}</dd><dt>ID checked</dt><dd>${c.verification.id_card_checked ? 'Yes' : 'No'}</dd><dt>Detail matched</dt><dd>${c.verification.detail_matched ? 'Yes' : 'No'}</dd><dt>Verified by</dt><dd>${esc(c.verification.verifier)}</dd><dt>When</dt><dd>${fmtDT(c.verification.verified_at)}</dd><dt>Remarks</dt><dd>${esc(c.verification.remarks || '—')}</dd></dl>
-          ${c.status === 'approved' ? `<div class="alert ok" style="margin-top:16px">${icon('package-check', 'sm')}<div><b>Ready for hand-over.</b> Confirm once the owner has collected the item${f.storage_point ? ' from ' + esc(f.storage_point) : ''}.</div></div><button class="btn primary block" style="margin-top:12px" id="handover">${icon('handshake', 'sm')}Confirm hand-over</button>` : ''}
+          ${c.status === 'approved' ? `<div class="alert ok" style="margin-top:16px">${icon('package-check', 'sm')}<div><b>Ready for hand-over.</b> Confirm once the owner has collected the item${f.storage_point ? ' from ' + esc(f.storage_point) : ''}.</div></div><form id="hof" class="stack" style="gap:10px;margin-top:12px"><div class="grid-2"><label class="field"><span>Pickup code (from the student)</span><input class="input mono" name="pickup_code" inputmode="numeric" maxlength="6" required placeholder="6 digits"></label><label class="field"><span>Roll no. on their ID card</span><input class="input mono" name="roll_no" required placeholder="${esc(c.roll_no || "")}"></label></div><button class="btn primary block" id="handover">${icon('handshake', 'sm')}Verify code & hand over</button></form>` : ''}
         </div></div>` : `<div class="card card-pad"><p class="muted">This claim was ${label(c.status)} without a verification record.</p></div>`}
       <div class="card card-pad"><h3 style="font-size:15px;margin-bottom:14px">Claim timeline</h3>${timeline(c.history)}</div>
     </div>`;
@@ -155,8 +155,9 @@ async function pageAdminClaim(v, id) {
     if (body.result === 'failed' && !await confirmBox('Reject this claim?', 'The claimant loses 15 trust points. Other claims stay open.', 'Reject', true)) return;
     try { await api(`/admin/claims/${id}/verify`, { body }); toast(body.result === 'verified' ? 'Claim approved — owner notified' : 'Claim rejected'); route(); } catch (err) { toast(err.message, true); }
   });
-  $('#handover')?.addEventListener('click', async () => {
-    try { await api(`/admin/claims/${id}/handover`, { method: 'POST' }); toast('Hand-over recorded — case closed'); route(); } catch (err) { toast(err.message, true); }
+  $('#hof')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await api(`/admin/claims/${id}/handover`, { body: Object.fromEntries(new FormData(e.target)) }); toast('Code verified — hand-over recorded'); route(); } catch (err) { toast(err.message, true); }
   });
 }
 

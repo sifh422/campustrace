@@ -202,6 +202,8 @@ CREATE TABLE IF NOT EXISTS Claims (
     claim_description  TEXT NOT NULL,
     proof_details      TEXT,
     proof_image        TEXT,                                    -- optional photo of bill / box
+    pickup_code        TEXT,                                    -- 6-digit code shown only to the approved claimant
+    collected_roll_no  TEXT,                                    -- roll number checked at hand-over
     risk_score         INTEGER NOT NULL DEFAULT 0 CHECK (risk_score BETWEEN 0 AND 100),
     risk_flags         TEXT NOT NULL DEFAULT '[]',
     status             TEXT NOT NULL DEFAULT 'pending'

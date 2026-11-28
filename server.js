@@ -112,7 +112,7 @@ const SORTS = { newest: d => `${d} DESC, created_at DESC`, oldest: d => `${d} AS
 // ---------- auth ----------
 app.post('/api/auth/register', wrap((req, res) => {
   const b = req.body || {};
-  required(b, ['full_name', 'email', 'password']);
+  required(b, ['full_name', 'email', 'roll_no', 'password']);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email)) fail(400, 'Enter a valid email address');
   if (String(b.password).length < 6) fail(400, 'Password must be at least 6 characters');
   const r = run('INSERT INTO Users (full_name, email, roll_no, phone, department, hostel, password_hash, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime(\'now\'))',
@@ -446,6 +446,10 @@ app.post('/api/claims', wrap(req => {
   const b = req.body || {};
   required(b, ['found_id', 'claim_description']);
   const found = get('SELECT * FROM Found_Items WHERE found_id = ?', b.found_id) || fail(404, 'Item not found');
+  // anti-fraud: claimants must be identifiable and cannot spray claims
+  if (req.user.role === 'student' && !req.user.roll_no) fail(400, 'Add your university roll number in Profile before claiming — it is checked at pickup');
+  if (get("SELECT COUNT(*) n FROM Claims WHERE claimant_id = ? AND status = 'pending'", req.user.user_id).n >= 3) fail(400, 'You already have 3 pending claims. Wait for them to be reviewed first.');
+  if (str(b.claim_description).split(/\s+/).filter(Boolean).length < 4) fail(400, 'Describe the item in a little more detail');
   const lostId = num(b.lost_id);
   if (lostId && !get('SELECT 1 FROM Lost_Items WHERE lost_id = ? AND user_id = ?', lostId, req.user.user_id)) fail(400, 'That lost report is not yours');
   const match = lostId ? get('SELECT match_id FROM Match_Records WHERE lost_id = ? AND found_id = ?', lostId, found.found_id) : null;
@@ -463,7 +467,7 @@ app.post('/api/claims', wrap(req => {
 }));
 
 app.get('/api/claims/mine', wrap(req => all(`
-  SELECT q.*, cl.claim_description, cl.decided_at, cl.returned_at, f.storage_point, f.custody_state, f.open_hours, v.result AS verification_result, v.remarks
+  SELECT q.*, cl.claim_description, cl.decided_at, cl.returned_at, CASE WHEN cl.status = 'approved' THEN cl.pickup_code END AS pickup_code, f.storage_point, f.custody_state, f.open_hours, v.result AS verification_result, v.remarks
   FROM v_claim_queue q JOIN Claims cl ON cl.claim_id = q.claim_id JOIN v_found_public f ON f.found_id = q.found_id
   LEFT JOIN Verification v ON v.claim_id = q.claim_id
   WHERE q.claimant_id = ? ORDER BY q.created_at DESC`, req.user.user_id)));
@@ -579,14 +583,16 @@ app.post('/api/admin/claims/:id/verify', staffOnly, wrap(req => {
   const c = get('SELECT * FROM Claims WHERE claim_id = ?', req.params.id) || fail(404, 'Claim not found');
   if (c.status !== 'pending') fail(400, 'This claim has already been decided');
   if (!['verified', 'failed'].includes(b.result)) fail(400, 'Choose a verification result');
+  if (b.result === 'verified' && c.risk_score >= 60 && !(b.id_card_checked && b.detail_matched)) fail(400, 'High-risk claim: tick both "ID checked" and "Hidden detail matched" before approving');
   const found = get('SELECT * FROM v_found_public WHERE found_id = ?', c.found_id);
+  const code = String(crypto.randomInt(100000, 1000000));
   tx(() => {
     run('INSERT INTO Verification (claim_id, verified_by, method, id_card_checked, detail_matched, result, remarks) VALUES (?, ?, ?, ?, ?, ?, ?)',
       c.claim_id, req.user.user_id, b.method || 'hidden_detail', b.id_card_checked ? 1 : 0, b.detail_matched ? 1 : 0, b.result, str(b.remarks) || null);
-    run("UPDATE Claims SET status = ?, decided_at = datetime('now') WHERE claim_id = ?", b.result === 'verified' ? 'approved' : 'rejected', c.claim_id);
+    run("UPDATE Claims SET status = ?, decided_at = datetime('now'), pickup_code = ? WHERE claim_id = ?", b.result === 'verified' ? 'approved' : 'rejected', b.result === 'verified' ? code : null, c.claim_id);
   });
   const where = found.custody_state === 'with_finder' ? `the finder (${found.finder_name})` : found.storage_point;
-  if (b.result === 'verified') notify(c.claimant_id, 'verification', `Claim approved — ${found.ref_code}`, `Collect "${found.title}" from ${where}. Bring your college ID.`, '#/claims');
+  if (b.result === 'verified') notify(c.claimant_id, 'verification', `Claim approved — ${found.ref_code}`, `Collect "${found.title}" from ${where}. Show your pickup code (in My claims) and your university ID.`, '#/claims');
   else notify(c.claimant_id, 'verification', `Claim rejected — ${found.ref_code}`, str(b.remarks) || 'The details you provided did not match the item.', '#/claims');
   return { ok: true };
 }));
@@ -594,8 +600,12 @@ app.post('/api/admin/claims/:id/verify', staffOnly, wrap(req => {
 app.post('/api/admin/claims/:id/handover', staffOnly, wrap(req => {
   const c = get('SELECT * FROM Claims WHERE claim_id = ?', req.params.id) || fail(404, 'Claim not found');
   if (c.status !== 'approved') fail(400, 'Only approved claims can be handed over');
+  // the person at the desk must show the pickup code that only the approved claimant can see
+  if (str(req.body.pickup_code) !== c.pickup_code) fail(400, 'Pickup code does not match — do not hand over the item');
+  const claimant = get('SELECT roll_no, role FROM Users WHERE user_id = ?', c.claimant_id);
+  if (claimant.roll_no && str(req.body.roll_no).toUpperCase() !== claimant.roll_no.toUpperCase()) fail(400, 'Roll number on the ID card does not match the claimant');
   const found = get('SELECT * FROM Found_Items WHERE found_id = ?', c.found_id);
-  run("UPDATE Claims SET status = 'returned', returned_at = datetime('now') WHERE claim_id = ?", c.claim_id);
+  run("UPDATE Claims SET status = 'returned', returned_at = datetime('now'), collected_roll_no = ? WHERE claim_id = ?", str(req.body.roll_no, 20) || null, c.claim_id);
   notify(c.claimant_id, 'return', `Item returned — ${found.ref_code}`, `"${found.title}" was handed over to you. Case closed.`, '#/history');
   notify(found.user_id, 'return', 'Your found item reached its owner', `"${found.title}" (${found.ref_code}) was returned. Thank you for reporting it!`, `#/found/${found.found_id}`);
   return { ok: true };

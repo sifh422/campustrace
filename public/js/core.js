@@ -299,6 +299,7 @@ function shell(active) {
         ${link('#/browse/found', 'package-search', 'Found items', 'found')}
         ${link('#/browse/lost', 'search-x', 'Lost items', 'lost')}
         ${link('#/map', 'map', 'Campus map', 'map')}
+        ${link('#/help', 'circle-help', 'How it works', 'help')}
       </nav>
       <nav class="nav-group">
         <div class="nav-label">My activity</div>
@@ -414,7 +415,11 @@ async function route() {
   $('#modal-root').innerHTML = '';
   S.notifOpen = false;
 
-  if (!S.me) return authPage(parts[0] === 'register' ? 'register' : 'login');
+  if (!S.me) {
+    if (parts[0] === 'help') return publicHelp();
+    return authPage(parts[0] === 'register' ? 'register' : parts[0] === 'admin-login' ? 'admin' : 'login');
+  }
+  if (parts[0] === 'admin-login') return go(isStaff() ? '#/admin' : '#/home');
   if (['login', 'register', 'dashboard'].includes(parts[0]) || !parts.length) return go('#/home');
 
   const [a, b, c] = parts;
@@ -432,6 +437,7 @@ async function route() {
     claims: ['claims', v => pageClaims(v)],
     history: ['history', v => pageHistory(v)],
     profile: ['profile', v => pageProfile(v)],
+    help: ['help', v => pageHelp(v)],
     notifications: ['', v => pageNotifications(v)],
   };
   const adminTable = {
